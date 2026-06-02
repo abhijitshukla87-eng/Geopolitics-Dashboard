@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Definitive Geopolitical Map Dashboard</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- D3.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+    
+    <!-- FontAwesome -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=JetBrains+Mono:wght@400;700&display=swap');
+        
+        * { box-sizing: border-box; }
+        
+        html, body {
+            margin: 0; padding: 0; height: 100vh; width: 100vw;
+            background-color: #020617; color: #f8fafc;
+            font-family: 'Inter', sans-serif; overflow: hidden;
+            display: flex; flex-direction: column;
+        }
+
+        .app-header {
+            height: 60px; min-height: 60px; background-color: #0f172a;
+            border-bottom: 1px solid #1e293b; display: flex;
+            align-items: center; justify-content: space-between;
+            padding: 0 20px; z-index: 30; flex-shrink: 0;
+        }
+
+        .app-body {
+            display: flex; flex: 1; height: calc(100vh - 60px);
+            position: relative; overflow: hidden; width: 100%;
+        }
+
+        .app-sidebar {
+            width: 340px; min-width: 340px; background-color: #0f172a;
+            border-right: 1px solid #1e293b; overflow-y: auto;
+            z-index: 30; display: flex; flex-direction: column; flex-shrink: 0;
+        }
+
+        .app-map-area {
+            flex: 1; position: relative; height: 100%; width: 100%;
+            background-color: #020617; overflow: hidden;
+        }
+
+        .theme-toggle-label {
+            display: flex; align-items: center; padding: 12px;
+            background-color: rgba(30, 41, 59, 0.4); border: 1px solid #1e293b;
+            border-radius: 8px; margin-bottom: 8px; cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .theme-toggle-label:hover { background-color: rgba(30, 41, 59, 0.8); }
+
+        .hidden-checkbox { display: none !important; }
+
+        .custom-checkbox-box {
+            width: 20px; height: 20px; min-width: 20px; max-width: 20px;
+            border: 2px solid #475569; border-radius: 4px;
+            background-color: #020617; margin-right: 12px;
+            display: flex; align-items: center; justify-content: center;
+            transition: all 0.2s ease;
+        }
+
+        .hidden-checkbox:checked + .custom-checkbox-box {
+            border-color: #fb923c; 
+            box-shadow: 0 0 12px rgba(251, 146, 60, 0.5);
+            background-color: #020617;
+        }
+
+        .check-icon {
+            width: 14px !important; height: 14px !important; min-width: 14px; min-height: 14px;
+            stroke: #fb923c; stroke-width: 4; fill: none;
+            stroke-linecap: round; stroke-linejoin: round;
+            opacity: 0; transform: scale(0.5); transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .hidden-checkbox:checked + .custom-checkbox-box .check-icon {
+            opacity: 1; transform: scale(1);
+        }
+
+        .theme-text {
+            font-size: 13px; font-weight: 600; color: #cbd5e1;
+            user-select: none;
+        }
+
+        .mono { font-family: 'JetBrains Mono', monospace; }
+
+        #geo-map {
+            width: 100%; height: 100%; display: block;
+            position: absolute; inset: 0; z-index: 10;
+        }
+        .country { fill: #1e293b; stroke: #0f172a; stroke-width: 0.5px; transition: fill 0.3s ease; }
+        .country:hover { fill: #334155; }
+        
+        .flashpoint { cursor: pointer; transition: all 0.2s ease; }
+        .flashpoint:hover { stroke: #fff; stroke-width: 2px; }
+
+        @keyframes pulse {
+            0% { transform: scale(0.95); opacity: 0.8; stroke-width: 1px; }
+            50% { transform: scale(1.5); opacity: 0.3; stroke-width: 4px; }
+            100% { transform: scale(0.95); opacity: 0.8; stroke-width: 1px; }
+        }
+        .pulse-ring { 
+            animation: pulse 2.5s infinite; 
+            transform-origin: center; 
+            transform-box: fill-box;
+        }
+
+        #tooltip {
+            position: absolute; opacity: 0;
+            background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1); color: white;
+            padding: 18px; border-radius: 8px; pointer-events: none;
+            font-size: 13px; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.75);
+            max-width: 450px; z-index: 1000; transition: opacity 0.2s ease;
+        }
+
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+        /* Space Corner HUD */
+        #space-corner {
+            position: absolute; bottom: 20px; left: 20px;
+            width: 300px; height: 220px;
+            background: rgba(15, 23, 42, 0.75); border: 1px solid #334155;
+            border-radius: 12px; backdrop-filter: blur(8px);
+            pointer-events: none; z-index: 20; opacity: 0.3; transition: all 0.4s ease;
+        }
+        #space-corner.active {
+            opacity: 1; border-color: #ec4899; box-shadow: 0 0 25px rgba(236, 72, 153, 0.25); pointer-events: auto;
+        }
+        #space-corner-title {
+            position: absolute; top: 12px; left: 14px;
+            font-size: 11px; font-weight: 800; letter-spacing: 0.15em; color: #94a3b8; transition: color 0.3s; z-index: 2;
+        }
+        .grid-overlay {
+            position: absolute; inset: 0; z-index: 1;
+            background-image: linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+            background-size: 20px 20px; width: 100%; height: 100%; border-radius: 12px;
+            mask-image: linear-gradient(to bottom, transparent, black 20%, black 80%, transparent);
+            -webkit-mask-image: linear-gradient(to bottom, transparent, black 20%, black 80%, transparent);
+        }
+        #space-svg {
+            position: absolute; inset: 0; width: 100%; height: 100%; z-index: 10;
+        }
+    </style>
+</head>
+<body>
+
+    <header class="app-header shadow-md">
+        <div class="flex items-center gap-3">
+            <i class="fa-solid fa-layer-group text-sky-500 text-xl"></i>
+            <div>
+                <h1 class="text-xl font-bold tracking-tight text-white m-0 leading-tight">Geopolitical Integrated Dashboard</h1>
+                <p class="text-slate-400 text-xs mt-0.5 m-0 leading-tight">Multi-Domain Conflict, Resource Mapping & Astropolitics</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-4">
+            <button id="resetZoom" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded border border-slate-700 transition-colors cursor-pointer z-50 shadow-sm flex items-center">
+                <i class="fa-solid fa-compress mr-2"></i> Reset Map View
+            </button>
+            <span class="mono text-[10px] text-emerald-400 bg-emerald-400/10 border border-emerald-400/20 px-2 py-1 rounded flex items-center gap-1.5">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                SYS: ONLINE
+            </span>
+        </div>
+    </header>
+
+    <main class="app-body">
+        
+        <!-- Left Sidebar -->
+        <aside class="app-sidebar shadow-2xl">
+            <div class="p-5">
+                <h2 class="text-xs font-bold text-slate-300 uppercase tracking-widest mb-3 border-b border-slate-800 pb-2 m-0">Strategic Data Layers</h2>
+                <p class="text-[11px] text-slate-500 mb-5 leading-relaxed mt-0">Toggle themes to superimpose critical flashpoints. Hover over markers for deep-dive future scenarios.</p>
+                
+                <div id="controls-container">
+                    <!-- Checkboxes injected via JS -->
+                </div>
+            </div>
+            
+            <div class="mt-auto p-5 bg-slate-800/40 border-t border-slate-800">
+                <h2 class="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-3 m-0">Authoritative Sources Base</h2>
+                <ul class="text-[10px] text-slate-500 space-y-2 mono m-0 p-0" style="list-style: none;">
+                    <li class="flex items-center"><i class="fa-solid fa-book text-slate-600 w-4"></i> Chip War (Miller)</li>
+                    <li class="flex items-center"><i class="fa-solid fa-book text-slate-600 w-4"></i> The War Below (Scheyder)</li>
+                    <li class="flex items-center"><i class="fa-solid fa-book text-slate-600 w-4"></i> Water (Solomon)</li>
+                    <li class="flex items-center"><i class="fa-solid fa-book text-slate-600 w-4"></i> To Rule the Waves (Jones)</li>
+                    <li class="flex items-center"><i class="fa-solid fa-book text-slate-600 w-4"></i> The New Map (Yergin)</li>
+                    <li class="flex items-center"><i class="fa-solid fa-book text-slate-600 w-4"></i> End of the World... (Zeihan)</li>
+                    <li class="flex items-center"><i class="fa-solid fa-book text-slate-600 w-4"></i> Power of Geography (Marshall)</li>
+                </ul>
+            </div>
+        </aside>
+
+        <!-- Map Container -->
+        <div id="map-container" class="app-map-area cursor-move">
+            <div id="loading" class="absolute inset-0 flex items-center justify-center bg-[#020617] z-50">
+                <div class="flex flex-col items-center">
+                    <i class="fa-solid fa-satellite-dish text-sky-500 text-4xl mb-4 animate-pulse"></i>
+                    <p class="text-slate-400 mono text-sm tracking-widest m-0" id="loading-text">CALIBRATING GEOSPATIAL DATA...</p>
+                </div>
+            </div>
+            
+            <div id="space-corner">
+                <div class="grid-overlay"></div>
+                <div id="space-corner-title"><i class="fa-solid fa-rocket mr-1.5"></i> EXOSPHERIC TERRAINS</div>
+                <svg id="space-svg"></svg>
+            </div>
+
+            <svg id="geo-map"></svg>
+        </div>
+
+        <div id="tooltip"></div>
+    </main>
+
+    <script>
+        window.addEventListener('load', function() {
+            
+            const geopoliticalData = {
+                themes: [
+                    { id: 'maritime', label: 'Maritime Choke Points & Arteries', color: '#3b82f6', icon: 'fa-anchor' },
+                    { id: 'semi', label: 'Semiconductor Nodes', color: '#a855f7', icon: 'fa-microchip' },
+                    { id: 'minerals', label: 'Critical Minerals', color: '#10b981', icon: 'fa-gem' },
+                    { id: 'water', label: 'Hydro-Politics', color: '#06b6d4', icon: 'fa-water' },
+                    { id: 'energy', label: 'Energy Frontiers', color: '#f59e0b', icon: 'fa-gas-pump' },
+                    { id: 'pivot', label: 'Regional Pivot States', color: '#ef4444', icon: 'fa-chess-knight' },
+                    { id: 'astro', label: 'Astropolitics (Space)', color: '#ec4899', icon: 'fa-satellite' }
+                ],
+                flashpoints: [
+                    // --- LAYER 1: MARITIME ---
+                    { theme: 'maritime', name: 'Strait of Malacca', coords: [100.0, 4.0], source: 'To Rule the Waves', importance: "The primary maritime conduit connecting the Indian Ocean to the Western Pacific. Handles ~25% of global traded goods.", future_scenario: "A blockade instantly starves Beijing of fuel (Malacca Dilemma) and crashes global supply chains for East Asian manufactured electronics." },
+                    { theme: 'maritime', name: 'Strait of Hormuz', coords: [56.4, 26.5], source: 'The New Map / To Rule the Waves', importance: "Controls the transit of roughly one-fifth of global petroleum liquids from the Persian Gulf.", future_scenario: "If mined or closed via asymmetric warfare, global oil prices spike past historical maximums, plunging the world into a severe economic depression." },
+                    { theme: 'maritime', name: 'Bab-el-Mandeb', coords: [43.3, 12.6], source: 'To Rule the Waves', importance: "The southern gateway to the Red Sea, providing the most direct maritime route between Europe and Asia.", future_scenario: "Protracted attacks force global shipping to reroute around Africa, adding massive fuel costs and driving sustained global inflation." },
+                    { theme: 'maritime', name: 'Suez Canal', coords: [32.3, 30.6], source: 'To Rule the Waves', importance: "A narrow waterway handling 12% of global trade. The primary artery for European LNG imports and containers.", future_scenario: "A targeted sabotage severs the logistical spine of Europe, causing energy shortages and freezing assembly lines across the continent." },
+                    { theme: 'maritime', name: 'Taiwan Strait', coords: [119.5, 24.5], source: 'To Rule the Waves / Chip War', importance: "A contested maritime corridor that is a primary shipping route and the epicenter of the semiconductor supply chain.", future_scenario: "A PLA blockade halts the export of 90% of the world's advanced logic chips, paralyzing the global tech and defense industries." },
+                    { theme: 'maritime', name: 'Panama Canal', coords: [-79.9, 9.1], source: 'To Rule the Waves', importance: "Crucial transit point for North American agricultural exports and LNG shipments to Asia.", future_scenario: "Severe drought or targeted sabotage traps US exports, forcing inefficient rerouting and disrupting East Asian energy security." },
+                    { theme: 'maritime', name: 'Turkish Straits', coords: [28.9, 41.0], source: 'Power of Geography', importance: "The sole maritime gateway for Black Sea states to reach the Mediterranean, governed by the Montreux Convention.", future_scenario: "Closure during a regional war halts millions of tons of grain exports, triggering famine in the Global South." },
+                    { theme: 'maritime', name: 'The Suwalki Gap', coords: [23.1, 54.1], source: 'Power of Geography', importance: "A narrow 100-km land corridor acting as the sole land bridge to the Baltic states for NATO.", future_scenario: "An armored thrust here physically severs the Baltic states from reinforcement, forcing a massive Alliance counter-offensive." },
+                    { theme: 'maritime', name: 'GIUK Gap', coords: [-15.0, 63.0], source: 'To Rule the Waves', importance: "The naval chokepoint between Greenland, Iceland, and the UK controlling access to the open Atlantic.", future_scenario: "Undetected surge of submarines here threatens transatlantic undersea data cables and US resupply convoys to Europe." },
+                    { theme: 'maritime', name: 'Manaus / Amazon River Basin', coords: [-60.0, -3.1], source: 'To Rule the Waves', importance: "Located 1,500 miles inland, serving as the ultimate symbol of globalized sea-based trade.", future_scenario: "Proves maritime transit is the true baseline infrastructure of the global order; ecological collapse here severs a deep-inland industrial node." },
+                    { theme: 'maritime', name: 'The South China Sea', coords: [112.0, 12.0], source: 'To Rule the Waves', importance: "Epicenter of naval competition. Beijing's sweeping historical claims directly challenge US Navy patrol dominance.", future_scenario: "A physical collision between US FONOPs and Chinese maritime militia spirals into a naval shooting war, shutting down trillions in trade." },
+
+                    // --- LAYER 2: SEMICONDUCTORS ---
+                    { theme: 'semi', name: 'Hsinchu Science Park', coords: [121.0, 24.8], source: 'Chip War', importance: "The absolute epicenter of advanced logic fabrication. Home to TSMC.", future_scenario: "A localized seismic event or military strike instantly freezes global computing power, setting AI modernization back a decade." },
+                    { theme: 'semi', name: 'Veldhoven', coords: [5.4, 51.4], source: 'Chip War', importance: "Headquarters of ASML, representing a single-point monopoly over Extreme Ultraviolet (EUV) lithography machines.", future_scenario: "Industrial sabotage permanently halts Moore's Law, making it physically impossible to manufacture next-generation silicon." },
+                    { theme: 'semi', name: 'Tokyo & Kyushu Island', coords: [135.0, 34.0], source: 'Chip War', importance: "Major hubs for ultra-pure semiconductor silicon wafers and specialized chemical photoresists.", future_scenario: "An embargo on specialized chemicals paralyzes downstream chip manufacturing in Taiwan and South Korea within weeks." },
+                    { theme: 'semi', name: 'Seoul & Ichon', coords: [127.0, 37.5], source: 'Chip War', importance: "The global production stronghold for memory chips (DRAM and NAND flash).", future_scenario: "An artillery barrage targeting these hubs destroys 60% of the world's memory chip supply, devastating global data centers." },
+                    { theme: 'semi', name: 'Silicon Valley & Austin', coords: [-122.0, 37.4], source: 'Chip War', importance: "Dominant nodes for advanced chip architecture, IP, and Electronic Design Automation (EDA) software.", future_scenario: "State-sponsored cyberattacks corrupting EDA software repositories blind hardware engineers, stalling Western innovation." },
+
+                    // --- LAYER 3: CRITICAL MINERALS ---
+                    { theme: 'minerals', name: 'Katanga Province', coords: [27.4, -10.6], source: 'The War Below', importance: "Source of over 70% of the world's cobalt, essential for EV batteries.", future_scenario: "Lock-up of the supply chain by rival powers instantly starves the Western EV transition, forcing severe economic contraction." },
+                    { theme: 'minerals', name: 'The Lithium Triangle', coords: [-68.0, -22.0], source: 'The War Below', importance: "The world's largest brine-based lithium reserves requiring massive amounts of water for extraction.", future_scenario: "Intense local water wars radicalize politics, halting green mineral extraction and allowing authoritarian regimes to monopolize supply." },
+                    { theme: 'minerals', name: 'Thacker Pass & Twin Metals', coords: [-118.0, 41.7], source: 'The War Below', importance: "Major domestic US mineral deposits representing the 'Green vs. Green' paradox (conservation vs. security).", future_scenario: "Endless domestic litigation permanently stalls US resource independence, leaving the defense sector reliant on vulnerable supply chains." },
+                    { theme: 'minerals', name: 'Ganzhou & Inner Mongolia', coords: [114.9, 25.8], source: 'The War Below', importance: "The global centers for the highly toxic refining of Rare Earth Elements (REEs).", future_scenario: "A sudden Chinese export ban on processed rare earths paralyzes Western defense manufacturing (e.g., F-35s) and green energy." },
+                    { theme: 'minerals', name: 'Karratha & Western Australia', coords: [116.8, -20.7], source: 'The War Below', importance: "The world's primary source of hard-rock spodumene lithium mining.", future_scenario: "A naval blockade cuts off the flow of raw Australian lithium to Chinese refineries, triggering mutual destruction in the green tech sector." },
+
+                    // --- LAYER 4: HYDRO-POLITICS ---
+                    { theme: 'water', name: 'The Tibetan Plateau', coords: [88.0, 31.0], source: 'Water', importance: "The 'Water Tower of Asia.' Headwaters of the Indus, Brahmaputra, Mekong, Yangtze, and Yellow Rivers.", future_scenario: "Aggressive Chinese mega-dam diversion projects trigger an existential water/food crisis downstream, escalating into a border war." },
+                    { theme: 'water', name: 'GERD / Blue Nile Basin', coords: [35.0, 11.2], source: 'Water', importance: "The Grand Ethiopian Renaissance Dam allows upstream Ethiopia to control water critical to Egypt's survival.", future_scenario: "Perceiving an existential threat to its agriculture, Egypt launches airstrikes against the dam, sparking massive regional conflict." },
+                    { theme: 'water', name: 'The Indus River System', coords: [71.0, 29.0], source: 'Water', importance: "Manages the agricultural lifelines of India and Pakistan, linking water scarcity directly to nuclear deterrence.", future_scenario: "Severe drought combined with political collapse leads to unilateral water diversion, triggering a preemptive conventional strike." },
+                    { theme: 'water', name: 'The Mekong River Basin', coords: [104.0, 14.0], source: 'Water', importance: "A primary artery for Southeast Asia, disrupted by upstream Chinese dams altering seasonal flows.", future_scenario: "Upstream water hoarding during a drought causes widespread famine in Vietnam and Thailand, collapsing ASEAN unity." },
+                    { theme: 'water', name: 'The Jordan River Basin', coords: [35.5, 32.0], source: 'Water', importance: "An intensely localized water-scarce system demonstrating how desalination tech alters traditional dependencies.", future_scenario: "Targeted cyberattacks on major desalination plants plunge the region into acute water crisis, sparking immediate armed conflict." },
+
+                    // --- LAYER 5: ENERGY FRONTIERS ---
+                    { theme: 'energy', name: 'The Permian Basin', coords: [-102.0, 31.8], source: 'The New Map', importance: "The geographic engine of the American shale revolution, transforming the US into a leading exporter.", future_scenario: "Geological depletion halts extraction, forcing the US back into Middle Eastern entanglements to secure energy." },
+                    { theme: 'energy', name: 'Ghawar Field', coords: [49.5, 25.5], source: 'The New Map', importance: "The world's largest conventional onshore oil field, anchoring the economic strength of the Saudi state.", future_scenario: "A massive, coordinated drone swarm attack cripples infrastructure, removing millions of barrels of baseload energy overnight." },
+                    { theme: 'energy', name: 'The North Field / South Pars', coords: [51.5, 26.5], source: 'The New Map', importance: "The largest non-associated natural gas field on Earth, split between Qatar and Iran.", future_scenario: "Covert sabotage of extraction rigs plunges Europe and Asia into winter freezing crises." },
+                    { theme: 'energy', name: 'Yamal Peninsula & E. Siberia', coords: [70.0, 70.0], source: 'The New Map', importance: "Major Russian natural gas zones hosting the 'Power of Siberia' pipeline network to China.", future_scenario: "Complete integration with China creates an unassailable autocratic energy bloc, permanently dividing the global economy." },
+                    { theme: 'energy', name: 'The Northern Sea Route', coords: [75.0, 75.0], source: 'The New Map', importance: "A rapidly melting maritime pathway across Russia's northern coastline.", future_scenario: "The race to claim overlapping Arctic territories triggers 'accidental' naval collisions between NATO and Sino-Russian forces." },
+
+                    // --- LAYER 6: REGIONAL PIVOTS ---
+                    { theme: 'pivot', name: 'The Anatolian Peninsula (Turkey)', coords: [35.0, 39.0], source: 'Power of Geography', importance: "The definitive continental bridge between Europe, Asia, and the Middle East.", future_scenario: "Turkey weaponizes its geographic position, blocking straits and opening refugee floodgates to fracture NATO." },
+                    { theme: 'pivot', name: 'The Australian Continent', coords: [133.0, -25.0], source: 'Power of Geography', importance: "A critical swing state: economically co-dependent on China for exports, yet deeply integrated into AUKUS.", future_scenario: "Forced to choose sides in a hot war, Australia suffers a total economic blockade by Beijing." },
+                    { theme: 'pivot', name: 'The North European Plain', coords: [15.0, 52.0], source: 'Power of Geography', importance: "A flat, borderless geographic highway from France to the Urals; historically an invasion corridor.", future_scenario: "Russian geographical paranoia leads to perpetual, grinding proxy wars in Eastern Europe to push NATO forces back." },
+                    { theme: 'pivot', name: 'The Sahel Belt', coords: [5.0, 15.0], source: 'Power of Geography', importance: "A vast eco-climatic border zone exposed to desertification and state instability.", future_scenario: "Total state collapse creates a massive, ungovernable terror haven, weaponizing climate refugees against the Mediterranean." },
+                    { theme: 'pivot', name: 'Iran (Zagros Fortress & Proxies)', coords: [53.68, 32.42], source: 'Power of Geography', importance: "Protected by the impenetrable Zagros Mountains, Iran projects power across the 'Shia Crescent' using proxies.", future_scenario: "A nuclear breakout or proxy swarm closing the Strait of Hormuz sparks a multi-front regional war drawing in global powers." },
+
+                    // --- LAYER 7: ASTROPOLITICS (SPACE) ---
+                    { theme: 'astro', name: 'Low Earth Orbit (LEO)', isSpace: true, spacePos: [150, 70], source: 'Future of Geography', importance: "Spanning 160-2,000km altitude. The absolute baseline layer for global communication and military surveillance.", future_scenario: "An anti-satellite (ASAT) weapon creates a debris cascade (Kessler Syndrome), blinding modern militaries and crashing banking networks." },
+                    { theme: 'astro', name: 'Lagrange Points (L1/L2)', isSpace: true, spacePos: [70, 140], source: 'Future of Geography', importance: "Gravitationally stable orbital positions serving as critical 'high ground' staging areas for deep-space monitoring.", future_scenario: "Covert blinding of early-warning satellites stationed here removes nuclear deterrence visibility, increasing first-strike likelihood." },
+                    { theme: 'astro', name: 'The Lunar South Pole', isSpace: true, spacePos: [230, 140], source: 'Future of Geography', importance: "The primary celestial resource target due to verified water ice deposits in shadowed craters.", future_scenario: "Refusal to honor the Artemis Accords leads to competing sovereign claims, triggering the first off-world military standoff." }
+                ]
+            };
+
+            const activeThemes = new Set();
+            const controlsContainer = document.getElementById('controls-container');
+
+            geopoliticalData.themes.forEach(theme => {
+                const label = document.createElement('label');
+                label.className = "theme-toggle-label";
+                
+                label.innerHTML = `
+                    <input type="checkbox" class="hidden-checkbox" value="${theme.id}">
+                    <div class="custom-checkbox-box">
+                        <svg class="check-icon" viewBox="0 0 24 24">
+                            <path d="M5 13l4 4L19 7" />
+                        </svg>
+                    </div>
+                    <div class="flex items-center gap-2 flex-1">
+                        <i class="fa-solid ${theme.icon} w-4 text-center" style="color: ${theme.color}"></i>
+                        <span class="theme-text">${theme.label}</span>
+                    </div>
+                `;
+                
+                const checkbox = label.querySelector('input');
+                checkbox.addEventListener('change', (e) => {
+                    if (e.target.checked) {
+                        activeThemes.add(theme.id);
+                    } else {
+                        activeThemes.delete(theme.id);
+                    }
+                    
+                    const spaceCorner = document.getElementById('space-corner');
+                    if (activeThemes.has('astro')) {
+                        spaceCorner.classList.add('active');
+                        document.getElementById('space-corner-title').style.color = '#ec4899';
+                    } else {
+                        spaceCorner.classList.remove('active');
+                        document.getElementById('space-corner-title').style.color = '#94a3b8';
+                    }
+
+                    updateMapMarkers();
+                });
+
+                controlsContainer.appendChild(label);
+            });
+
+            const earthSvg = d3.select("#geo-map");
+            const spaceSvg = d3.select("#space-svg");
+            const tooltip = d3.select("#tooltip");
+            const container = document.getElementById('map-container');
+            
+            function getDimensions() {
+                let rect = container.getBoundingClientRect();
+                let w = rect.width > 0 ? rect.width : (window.innerWidth - 340);
+                let h = rect.height > 0 ? rect.height : (window.innerHeight - 60);
+                return { width: Math.max(w, 400), height: Math.max(h, 300) };
+            }
+
+            let dims = getDimensions();
+
+            const projection = d3.geoNaturalEarth1()
+                .scale(dims.width / 5.5)
+                .translate([dims.width / 2, dims.height / 2]);
+
+            const path = d3.geoPath().projection(projection);
+            const mapGroup = earthSvg.append("g");
+            
+            const mapBg = mapGroup.append("rect")
+                .attr("width", dims.width * 4)
+                .attr("height", dims.height * 4)
+                .attr("transform", `translate(${-dims.width}, ${-dims.height})`)
+                .attr("fill", "transparent");
+
+            const gCountries = mapGroup.append("g").attr("class", "countries");
+            const gMarkers = mapGroup.append("g").attr("class", "markers");
+
+            const zoom = d3.zoom()
+                .scaleExtent([1, 8])
+                .on("zoom", (event) => {
+                    mapGroup.attr("transform", event.transform);
+                });
+            earthSvg.call(zoom);
+
+            const resizeObserver = new ResizeObserver(entries => {
+                for (let entry of entries) {
+                    const newWidth = entry.contentRect.width;
+                    const newHeight = entry.contentRect.height;
+                    
+                    if (newWidth > 0 && newHeight > 0 && (Math.abs(dims.width - newWidth) > 1 || Math.abs(dims.height - newHeight) > 1)) {
+                        dims = { width: newWidth, height: newHeight };
+                        projection.translate([dims.width / 2, dims.height / 2]).scale(dims.width / 5.5);
+                        gCountries.selectAll("path").attr("d", path);
+                        
+                        mapBg.attr("width", dims.width * 4)
+                             .attr("height", dims.height * 4)
+                             .attr("transform", `translate(${-dims.width}, ${-dims.height})`);
+                             
+                        updateMapMarkers(); 
+                    }
+                }
+            });
+            resizeObserver.observe(container);
+
+            document.getElementById('resetZoom').addEventListener('click', () => {
+                earthSvg.transition().duration(750).call(zoom.transform, d3.zoomIdentity);
+            });
+
+            d3.json("https://raw.githubusercontent.com/holtzy/D3-graph-gallery/master/DATA/world.geojson")
+                .then(function(topo) {
+                    document.getElementById('loading').style.display = 'none';
+
+                    gCountries.selectAll("path")
+                        .data(topo.features)
+                        .join("path")
+                        .attr("d", path)
+                        .attr("class", "country");
+                })
+                .catch(error => {
+                    document.getElementById('loading-text').innerHTML = `<span class="text-red-500">Failed to establish satellite link (Data Error).</span>`;
+                    console.error("D3 Loading Error: ", error);
+                });
+
+            function updateMapMarkers() {
+                const activeData = geopoliticalData.flashpoints.filter(d => activeThemes.has(d.theme));
+                
+                const earthData = activeData.filter(d => !d.isSpace);
+                const spaceData = activeData.filter(d => d.isSpace);
+
+                const getJitter = (themeId) => {
+                    const index = geopoliticalData.themes.findIndex(t => t.id === themeId);
+                    return (index - 3) * 2.5; 
+                };
+
+                const markers = gMarkers.selectAll("g.marker-group")
+                    .data(earthData, d => d.name + d.theme);
+
+                markers.exit().transition().duration(300).style("opacity", 0).remove();
+
+                const markersEnter = markers.enter()
+                    .append("g")
+                    .attr("class", "marker-group flashpoint")
+                    .attr("transform", d => {
+                        const coords = projection(d.coords);
+                        const jitter = getJitter(d.theme);
+                        return `translate(${coords[0] + jitter}, ${coords[1] - jitter})`;
+                    })
+                    .style("opacity", 0)
+                    .on("mouseover", showTooltip)
+                    .on("mousemove", moveTooltip)
+                    .on("mouseout", hideTooltip);
+
+                markersEnter.append("circle")
+                    .attr("r", 12)
+                    .attr("fill", d => getThemeColor(d.theme))
+                    .attr("opacity", 0.3)
+                    .attr("class", "pulse-ring");
+
+                markersEnter.append("circle")
+                    .attr("r", 5)
+                    .attr("fill", d => getThemeColor(d.theme))
+                    .attr("stroke", "#020617")
+                    .attr("stroke-width", 1.5);
+
+                markersEnter.merge(markers)
+                    .transition().duration(500)
+                    .style("opacity", 1)
+                    .attr("transform", d => {
+                        const coords = projection(d.coords);
+                        const jitter = getJitter(d.theme);
+                        return `translate(${coords[0] + jitter}, ${coords[1] - jitter})`;
+                    });
+
+                // SPACE MARKERS
+                const spaceNodes = spaceSvg.selectAll("g.space-marker")
+                    .data(spaceData, d => d.name);
+                    
+                spaceNodes.exit().transition().duration(300).style("opacity", 0).remove();
+
+                const spaceEnter = spaceNodes.enter()
+                    .append("g")
+                    .attr("class", "space-marker flashpoint pointer-events-auto")
+                    .attr("transform", d => `translate(${d.spacePos[0]}, ${d.spacePos[1]})`)
+                    .style("opacity", 0)
+                    .on("mouseover", showTooltip)
+                    .on("mousemove", moveTooltip)
+                    .on("mouseout", hideTooltip);
+
+                spaceEnter.append("circle")
+                    .attr("r", 15)
+                    .attr("fill", d => getThemeColor(d.theme))
+                    .attr("opacity", 0.3)
+                    .attr("class", "pulse-ring");
+
+                // Use a bulletproof, hardcoded SVG star path to prevent D3 generator evaluation errors
+                const starPath = "M 0 -10 L 2.245 -3.09 L 9.51 -3.09 L 3.633 1.18 L 5.878 8.09 L 0 3.82 L -5.878 8.09 L -3.633 1.18 L -9.51 -3.09 L -2.245 -3.09 Z";
+
+                spaceEnter.append("path")
+                    .attr("d", starPath)
+                    .attr("fill", d => getThemeColor(d.theme))
+                    .attr("stroke", "#0f172a")
+                    .attr("stroke-width", 1.5);
+
+                spaceEnter.merge(spaceNodes)
+                    .transition().duration(500)
+                    .style("opacity", 1)
+                    .attr("transform", d => `translate(${d.spacePos[0]}, ${d.spacePos[1]})`);
+            }
+
+            function getThemeColor(themeId) {
+                const theme = geopoliticalData.themes.find(t => t.id === themeId);
+                return theme ? theme.color : '#fff';
+            }
+            
+            function getThemeLabel(themeId) {
+                 const theme = geopoliticalData.themes.find(t => t.id === themeId);
+                 return theme ? theme.label : 'Unknown Theme';
+            }
+
+            function showTooltip(event, d) {
+                const color = getThemeColor(d.theme);
+                const themeName = getThemeLabel(d.theme);
+                
+                tooltip.html(`
+                    <div class="border-l-[4px] pl-4 py-1" style="border-color: ${color}">
+                        <div class="text-[10px] font-bold uppercase tracking-widest mono mb-1" style="color: ${color}">
+                            ${themeName}
+                        </div>
+                        <h3 class="text-lg font-bold text-white mb-2 tracking-tight m-0">${d.name}</h3>
+                        <div class="text-[11px] text-slate-300 mb-4 font-mono bg-slate-800/80 inline-block px-2 py-1 rounded border border-slate-700">
+                            <i class="fa-solid fa-book-open text-slate-400 mr-1.5"></i>${d.source}
+                        </div>
+                        
+                        <h4 class="text-[11px] uppercase font-bold text-slate-400 mb-1 tracking-wider m-0"><i class="fa-solid fa-crosshairs mr-1"></i> Strategic Importance</h4>
+                        <p class="text-[13px] text-slate-200 leading-relaxed font-light mb-4 mt-1">${d.importance}</p>
+                        
+                        <h4 class="text-[11px] uppercase font-bold text-rose-400 mb-1 tracking-wider m-0"><i class="fa-solid fa-triangle-exclamation mr-1"></i> Future Flashpoint Scenario</h4>
+                        <p class="text-[13px] text-rose-100 leading-relaxed font-light bg-rose-950/30 p-2 rounded border border-rose-900/50 mt-1">${d.future_scenario}</p>
+                    </div>
+                `);
+                
+                tooltip.style("opacity", 1);
+                moveTooltip(event);
+            }
+
+            function moveTooltip(event) {
+                const xOffset = 20;
+                const yOffset = 20;
+                
+                let left = event.pageX + xOffset;
+                let top = event.pageY + yOffset;
+                
+                const tooltipNode = tooltip.node();
+                if (left + tooltipNode.offsetWidth > window.innerWidth) {
+                    left = event.pageX - tooltipNode.offsetWidth - xOffset;
+                }
+                if (top + tooltipNode.offsetHeight > window.innerHeight) {
+                    top = event.pageY - tooltipNode.offsetHeight - yOffset;
+                }
+
+                tooltip
+                    .style("left", left + "px")
+                    .style("top", top + "px");
+            }
+
+            function hideTooltip() {
+                tooltip.style("opacity", 0);
+            }
+        }); 
+    </script>
+</body>
+</html>
